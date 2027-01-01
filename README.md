@@ -25,7 +25,7 @@ Six droplets merged in three operator-selected pairs on the physical chip (2× s
 | 4. Motion planning | Breadth-first search, repeated at every step, finds a path that keeps droplets of different merge groups from occupying neighbouring electrodes | [`engine.py`](dmf_control/engine.py) |
 | 5. Cycle control | Droplets are merged in pairs or all together, then either measured at electrode 43 or returned to a starting electrode | [`state_machine.py`](dmf_control/state_machine.py) |
 
-A step is confirmed when the droplet is centred on the target electrode and its position is stable over four consecutive frames. If a droplet does not move in time, the system replans around the blocked electrode or retries the step; if this fails, it switches off all electrodes and the LED.
+A step is confirmed when the droplet is centred on the target electrode and its position is stable over four consecutive frames. If a droplet does not reach the next electrode within the step timeout (10 s), the system replans around the blocked electrode or retries the step; if this fails, it switches off all electrodes and the LED.
 
 ![Measurement cycle and closed motion loop](docs/control_logic.jpg)
 
@@ -50,9 +50,9 @@ A step is confirmed when the droplet is centred on the target electrode and its 
 | Segmentation, validation set (610 images) | Dice 0.977, mIoU 0.976 |
 | Segmentation, test set (images of this chip) | Dice 0.988; all 35 droplets detected |
 | Tracking (two videos, 1,135 frames) | No ID switches |
-| Volume estimation (one 6 µL droplet, closed configuration) | Median 6.10 µL (+1.6 %) |
+| Volume estimation (one 6 µL droplet, closed configuration) | Median 6.10 µL (+1.6%) |
 | Closed-loop merging on the chip (2, 4 and 6 droplets) | 6 of 6 pairs merged correctly |
-| Model inference on Apple M2 | 23.9 frames/s with ONNX Runtime on the CPU; about 3 ms per frame with Core ML |
+| Model inference on Apple M2 | 23.9 FPS with ONNX Runtime on the CPU; about 3 ms per frame with Core ML |
 
 ## Usage
 
