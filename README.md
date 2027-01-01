@@ -1,128 +1,117 @@
-# DMF Droplet Control + ONNX Segmentation Inference
+# DMF Control: Vision-Based Closed-Loop Droplet Control on a Digital Microfluidic Chip
 
-A closed-loop control library for digital microfluidic (DMF) chips: an ONNX
-model segments droplets from a camera frame, centroids are mapped to
-electrodes, and a sequencing engine drives droplets across the grid to merge
-and sense them.
+This system moves, merges and measures microlitre droplets on a 64-electrode digital microfluidic (DMF) chip. Conventional open-loop control energises each electrode for a fixed time and cannot detect a droplet that lags or sticks. Here, a camera and a segmentation network locate every droplet, and the next electrode command is issued only after the image confirms that the previous step is complete.
 
-This repository contains only the **control and inference core** — no GUI,
-no training code, no firmware. It is meant to be downloaded and adapted to a
-reader's own chip layout, electrode driver, and serial protocol.
+![Closed-loop control: camera frame, segmentation, tracking, path planning, actuation](docs/closed_loop.jpg)
 
-## How it works
+## Demonstration
 
-1. **Segmentation** (`dmf_control/vision/inference.py`) — ONNX Runtime runs
-   the EfficientNetV2-B0 / UNet++ model per frame and extracts droplet
-   contours from the thresholded mask.
-2. **Localization** (`dmf_control/vision/calibration.py`) — contour
-   centroids are mapped to chip coordinates via homography and snapped to
-   the nearest electrode.
-3. **Sequencing** (`dmf_control/sequencer/engine.py`) — `Engine` moves
-   droplets along BFS paths over the electrode adjacency graph, one step at
-   a time over serial.
-4. **Orchestration** (`dmf_control/control/state_machine.py`) —
-   `StateMachine` merges two droplets, moves them to the sensing electrode,
-   and reads the light sensor.
+Six droplets merged in three operator-selected pairs on the physical chip (2× speed). Magenta lines show the planned paths, and circles mark the target electrodes.
 
-## Install
+![Six droplets merging in three pairs](docs/demo.gif)
+
+## Method
+
+| Stage | Operation | Code |
+|---|---|---|
+| 1. Segmentation | EfficientNet-UNet (EfficientNetV2-B0 encoder, UNet++ decoder, 6.41 M parameters) predicts a droplet mask from a 448 × 256 image | [`detector.py`](dmf_control/detector.py) |
+| 2. Tracking | ByteTrack assigns a persistent ID to each droplet; detection confidence is the mean probability inside the region | [`tracking.py`](dmf_control/tracking.py) |
+| 3. Localisation | A homography from four reference electrodes maps each centroid to the nearest electrode | [`calibration.py`](dmf_control/calibration.py) |
+| 4. Motion planning | Breadth-first search, repeated at every step, finds a path that keeps droplets of different merge groups from occupying neighbouring electrodes | [`engine.py`](dmf_control/engine.py) |
+| 5. Cycle control | Droplets are merged in pairs or all together, then either measured at electrode 43 or returned to a starting electrode | [`state_machine.py`](dmf_control/state_machine.py) |
+
+A step is confirmed when the droplet is centred on the target electrode and its position is stable over four consecutive frames. If a droplet does not move in time, the system replans around the blocked electrode or retries the step; if this fails, it switches off all electrodes and the LED.
+
+![Measurement cycle and closed motion loop](docs/control_logic.jpg)
+
+## Hardware
+
+![Experimental setup, hardware block diagram and image-processing pipeline](docs/hardware_and_pipeline.jpg)
+
+| Component | Specification |
+|---|---|
+| Chip | 64 electrodes, including 5 reservoirs; 2.75 mm pitch |
+| Driver | Arduino Nano and HV507 64-channel high-voltage driver, 200 V |
+| Camera | Fixed USB camera above the chip |
+| Optical sensing | 520 nm LED and TSL2561 light sensor at electrode 43 |
+| Plate configuration | Open, or closed with an ITO glass plate and a 500 µm gap |
+
+> **Warning:** the chip operates at 200 V. Disconnect the high-voltage supply before handling it.
+
+## Results
+
+| Evaluation | Result |
+|---|---|
+| Segmentation, validation set (610 images) | Dice 0.977, mIoU 0.976 |
+| Segmentation, test set (13 images of this chip) | Dice 0.988; all 35 droplets detected |
+| Tracking (two videos, 1,135 frames) | No ID switches |
+| Volume estimation (one 6 µL droplet, closed configuration) | Median 6.10 µL (+1.6 %) |
+| Closed-loop merging on the chip (2, 4 and 6 droplets) | 6 of 6 pairs merged correctly |
+| Model inference on Apple M2 | 23.9 frames/s with ONNX Runtime on the CPU; about 3 ms per frame with Core ML |
+
+This repository provides the ONNX model. The tracking, volume and on-chip experiments used a Core ML version of the same network.
+
+## Usage
+
+### Installation
+
+Python 3.13 is recommended.
 
 ```bash
+git clone https://github.com/Khanhkhan1/dmf_control.git
+cd dmf_control
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-## Run
+### Droplet detection without hardware
 
 ```bash
-python -m dmf_control.main --port /dev/tty.usbmodem1101 --checkpoint model/best_efficientnet_unet.onnx
+python -m dmf_control.predict path/to/image_or_video
 ```
 
-| Flag | Required | Description |
-|---|---|---|
-| `--port` | yes | Serial port of the electrode driver board |
-| `--checkpoint` | yes | Path to the ONNX model |
-| `--camera` | no (default `0`) | Camera device index |
-| `--threshold` | no (default `0.5`) | Sigmoid threshold for the segmentation mask |
+The annotated file is saved next to the input with the suffix `_result`.
 
-On first run (no `pixel_calibration.json` yet), a window prompts you to
-click 4 known corner electrodes in the camera frame; the result is cached
-for future runs.
+### Closed-loop control
 
-Replace the electrode coordinates in `chip_profile.json` with your own
-chip's layout before running against real hardware — the shipped values are
-specific to the original chip.
-
-## Docker
+Upload [`CodePing.ino`](firmware/CodePing/CodePing.ino) to the Arduino Nano, then start the application:
 
 ```bash
-docker build -t dmf-control-onnx .
-docker run --rm -it --device=/dev/ttyUSB0 --device=/dev/video0 \
-  dmf-control-onnx --port /dev/ttyUSB0 --checkpoint model/best_efficientnet_unet.onnx
+python -m dmf_control.gui
 ```
 
-`--device` passes the serial port and camera through to the container;
-adjust the paths to match your hardware.
+![Control software interface](docs/interface.jpg)
 
-## Serial protocol
+1. Select the serial port and camera, then click **Connect** (1).
+2. Click **Recalibrate pads** (2) and mark the centres of electrodes 63, 64, 27 and 8, in that order.
+3. Place 2–8 droplets on the chip, set the merge mode and number of droplets (3), then click **Start cycle**.
+4. Use **Emergency stop** (9) to switch off all electrodes and the LED at any time.
 
-`dmf_control/comm/serial_link.py` speaks a small line-based protocol:
+To use another chip, edit the electrode coordinates, adjacency list and sensing electrode in [`chip_profile.json`](dmf_control/config/chip_profile.json), and the four calibration electrodes (`CORNER_IDS`) in [`config.py`](dmf_control/config.py).
 
-| Direction | Line | Meaning |
+## Serial Protocol
+
+Commands are newline-terminated ASCII at 115200 baud.
+
+| Direction | Message | Meaning |
 |---|---|---|
-| out | `E:<id>[,<id2>]\n` | Activate up to 2 electrodes by id (`E:0` turns all off) |
-| out | `SEQ:<id>,<id2>,...\n` | Run a fixed electrode sequence |
-| out | `L:<0\|1>\n` | Turn the sensing LED off/on |
-| in | `LDR:<float>\n` | Light sensor reading |
+| PC → Arduino | `E:30,31` | Energise only the listed electrodes; `E:0` switches all off |
+| PC → Arduino | `L:1` / `L:0` | Switch the LED on or off |
+| Arduino → PC | `ACK` | Command processed |
+| Arduino → PC | `LDR:123.45` | Light intensity in lux |
 
-At most 2 electrodes are ever active at once, and they never overlap — this
-mirrors the electrode driver's own hardware constraint.
+**Note:** the included firmware drives the electrodes and the LED but does not transmit `LDR` readings. With this firmware, clear **Read sensor (LED)** to run merge-only cycles. Optical measurement requires firmware that reads the TSL2561 and sends `LDR` lines.
 
-## Media
-
-<img src="media/architecture.jpg" width="720"><br>
-**Architecture** — EfficientNetV2-B0 encoder with a nested UNet++ decoder
-and deep supervision.
-
-<img src="media/model_benchmark.jpg" width="720"><br>
-**Model selection** — inference speed (FPS, CPU) vs. validation mIoU across
-5 candidate architectures. EfficientNetV2-B0 UNet++ selected (~24 FPS,
-~0.975 mIoU).
-
-<img src="media/centroid_detection.jpg" width="480"><br>
-**Centroid detection** — droplet centroid from contour image moments.
-
-<img src="media/electrode_assignment.jpg" width="480"><br>
-**Electrode assignment** — centroid snapped to the nearest electrode within
-a distance threshold δ.
-
-<img src="media/demo.gif" width="720"><br>
-**Closed-loop run** ([full video](media/demo.mov)) — detect, merge, and
-sense, driven end-to-end by `Engine` and `StateMachine`.
-
-## Layout
+## Repository Structure
 
 ```
-dmf-control-onnx/
-├── README.md
-├── requirements.txt
-├── Dockerfile
-├── model/
-│   └── best_efficientnet_unet.onnx
-├── dmf_control/
-│   ├── main.py
-│   ├── comm/
-│   │   └── serial_link.py
-│   ├── control/
-│   │   └── state_machine.py
-│   ├── sequencer/
-│   │   └── engine.py
-│   ├── vision/
-│   │   ├── calibration.py
-│   │   ├── capture_reference_frame.py
-│   │   ├── detection.py
-│   │   ├── focus_preview.py
-│   │   └── inference.py
-│   └── config/
-│       ├── chip_profile.json
-│       └── pixel_calibration.json
-└── media/
+dmf_control/    Control software: vision, tracking, planning, interface
+firmware/       Arduino Nano firmware
+model/          Trained EfficientNet-UNet (ONNX)
+docs/           Figures used in this document
 ```
+
+## Author
+
+Le Ngoc Khanh. Undergraduate thesis in Robotics Engineering, VNU University of Engineering and Technology, Hanoi, 2026. Supervisor: Dr. Tran Nhu Chi.

@@ -1,0 +1,966 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DMF Control</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f3f3f1;
+    --surface: #ffffff;
+    --line: #d5d6d8;
+    --line-soft: #e7e7e5;
+    --ink: #1f2328;
+    --muted: #686f78;
+    --faint: #9a9fa6;
+    --accent: #1f5fae;
+    --go: #1d7639;
+    --stop: #bf271c;
+    --warn: #995a00;
+    --stage: #15181b;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  h1, h2, p { margin: 0; }
+  button, input, select { font: inherit; color: inherit; }
+
+  .app {
+    display: grid;
+    height: 100vh;
+    grid-template-columns: 264px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) 184px auto;
+    grid-template-areas:
+      "top    top"
+      "side   view"
+      "side   bottom"
+      "status status";
+  }
+
+  .top {
+    grid-area: top;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 7px 10px 7px 14px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  .top h1 {
+    padding-right: 14px;
+    border-right: 1px solid var(--line-soft);
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  #runTag {
+    padding: 2px 7px;
+    border-radius: 3px;
+    background: #e8e9eb;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  #runTag[data-state="running"] { background: #dce7f5; color: var(--accent); }
+  #runTag[data-state="done"] { background: #dcefe2; color: var(--go); }
+  #runTag[data-state="failed"],
+  #runTag[data-state="stopped"] { background: #f7e0dd; color: var(--stop); }
+  #phaseText {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #phaseText:empty::before { content: "No cycle has run yet."; color: var(--faint); }
+  .stop-btn {
+    height: 32px;
+    padding: 0 16px;
+    border: 1px solid #9e1f16;
+    border-radius: 4px;
+    background: var(--stop);
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .stop-btn:hover { background: #ab2218; }
+  .stop-btn:active { background: #9e1f16; }
+
+  .side {
+    grid-area: side;
+    overflow-y: auto;
+    background: var(--surface);
+    border-right: 1px solid var(--line);
+  }
+  .side section {
+    padding: 12px 14px 14px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .side h2 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 22px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .field {
+    display: grid;
+    grid-template-columns: 78px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .field > span { color: var(--muted); }
+
+  select,
+  input[type="text"],
+  input[type="number"] {
+    width: 100%;
+    min-width: 0;
+    height: 26px;
+    padding: 0 6px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: #fff;
+  }
+  select:disabled,
+  input:disabled { color: var(--faint); background: #f6f6f5; }
+  select:focus,
+  input:focus,
+  button:focus-visible {
+    border-color: var(--accent);
+    outline: 2px solid rgba(31, 95, 174, 0.3);
+    outline-offset: 0;
+  }
+
+  .btn {
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: #f7f7f6;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .btn:hover:not(:disabled) { background: #ececea; }
+  .btn:disabled { color: var(--faint); cursor: default; }
+  .btn.small { height: 22px; padding: 0 8px; font-size: 12px; font-weight: 400; color: var(--ink); }
+  .btn.wide { width: 100%; margin-top: 2px; }
+  .btn.active { border-color: #d9a85a; background: #fff3dd; }
+  .btn.go {
+    height: 32px;
+    border-color: #175f2e;
+    background: var(--go);
+    color: #fff;
+    font-weight: 600;
+  }
+  .btn.go:hover:not(:disabled) { background: #19682f; }
+  .btn.go:disabled { border-color: #bfcfc4; background: #c9d8cd; color: #fff; }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 8px 0;
+    white-space: nowrap;
+  }
+  .check input { margin: 0; }
+  .check:has(input:disabled) { color: var(--faint); }
+  .note { margin-top: 6px; color: var(--muted); font-size: 12px; }
+  .note:empty { display: none; }
+  .note.warn { color: var(--warn); }
+  .btn-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 6px;
+  }
+
+  .view {
+    grid-area: view;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--stage);
+  }
+  .view-bar {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    height: 34px;
+    padding: 0 14px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  .view-bar strong { font-weight: 600; }
+  #visionCount { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .view-bar .check { margin: 0; }
+  #zoomRange { width: 110px; }
+  #zoomValue { min-width: 32px; font-variant-numeric: tabular-nums; }
+  .spacer { flex: 1; }
+  .stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+  .stage.picking { cursor: crosshair; }
+  #preview {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .stage-empty {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: #858c95;
+  }
+  .hud {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 5px 6px 5px 12px;
+    transform: translateX(-50%);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 4px;
+    background: rgba(18, 20, 23, 0.9);
+    color: #fff;
+    white-space: nowrap;
+  }
+  .hud button {
+    height: 24px;
+    padding: 0 9px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 3px;
+    background: transparent;
+    color: #fff;
+    cursor: pointer;
+  }
+
+  .bottom {
+    grid-area: bottom;
+    display: grid;
+    grid-template-columns: 264px minmax(0, 1fr);
+    min-height: 0;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .bottom h2 {
+    margin-bottom: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .progress {
+    padding: 10px 14px;
+    border-right: 1px solid var(--line);
+    overflow-y: auto;
+  }
+  #steps {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+  }
+  #steps li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 0;
+    color: var(--muted);
+    counter-increment: step;
+  }
+  #steps li::before {
+    content: counter(step);
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    font-size: 11px;
+  }
+  #steps li.active { color: var(--ink); font-weight: 600; }
+  #steps li.active::before { border-color: var(--accent); background: var(--accent); color: #fff; }
+  #steps li.done::before { content: "\2713"; border-color: #a6cbb1; color: var(--go); }
+  #steps li.failed { color: var(--stop); }
+  #steps li.failed::before { content: "\2715"; border-color: var(--stop); background: var(--stop); color: #fff; }
+  .lux {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line-soft);
+  }
+  .lux span { color: var(--muted); }
+  #luxValue {
+    font: 600 16px/1.3 var(--mono);
+    overflow-wrap: anywhere;
+  }
+  #luxValue.many {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    column-gap: 14px;
+    font-size: 13px;
+  }
+  #luxValue small { color: var(--muted); font-weight: 400; }
+  .log-pane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding-top: 10px;
+  }
+  .log-pane h2 { padding: 0 14px; }
+  #log {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 14px 8px;
+    font: 12px/1.5 var(--mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  #log div { padding-left: calc(8ch + 10px); text-indent: calc(-8ch - 10px); }
+  #log time { margin-right: 10px; color: var(--faint); }
+  #log .trace { color: var(--faint); }
+  #log .warn { color: var(--warn); }
+  #log .error { color: var(--stop); }
+  #log .ok { color: var(--go); }
+
+  .status {
+    grid-area: status;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    height: 24px;
+    padding: 0 14px;
+    overflow: hidden;
+    border-top: 1px solid var(--line);
+    background: #e9e9e6;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .status b { font-weight: 500; color: var(--ink); }
+  .status .right { margin-left: auto; }
+  .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: #b3b7bd;
+  }
+  .dot.ok { background: #2c9a4c; }
+  .dot.fail { background: var(--stop); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <h1>DMF Control</h1>
+    <span id="runTag" data-state="idle">idle</span>
+    <span id="phaseText"></span>
+    <button class="stop-btn" id="stopBtn" type="button" onclick="onEmergencyStop()">Emergency stop</button>
+  </header>
+
+  <aside class="side">
+    <section>
+      <h2>Connection <button class="btn small" id="refreshHardwareBtn" type="button" onclick="onRefreshHardware()">Rescan</button></h2>
+      <label class="field">
+        <span>Serial port</span>
+        <select id="portSelect" onchange="refresh()"></select>
+      </label>
+      <label class="field">
+        <span>Camera</span>
+        <select id="cameraSelect"></select>
+      </label>
+      <button class="btn wide" id="connectBtn" type="button" onclick="onConnectHardware()" disabled>Connect</button>
+    </section>
+
+    <section>
+      <h2>Pad calibration</h2>
+      <button class="btn wide" id="calibratePadBtn" type="button" onclick="onCalibrateClick()" disabled>Calibrate pads</button>
+      <p class="note" id="calibrationNote"></p>
+    </section>
+
+    <section>
+      <h2>Cycle</h2>
+      <label class="field">
+        <span>Merge mode</span>
+        <select id="cycleModeSelect" onchange="refresh()">
+          <option value="pairs">Closest pairs</option>
+          <option value="custom">Chosen pairs</option>
+          <option value="all">All at once</option>
+        </select>
+      </label>
+      <label class="field" id="dropletField">
+        <span>Droplets</span>
+        <input id="dropletCountInput" type="number" min="2" max="8" step="1" value="2">
+      </label>
+      <label class="field" id="pairsField" hidden>
+        <span>Pairs</span>
+        <input id="pairsInput" type="text" placeholder="12+30, 45+50" oninput="refresh()">
+      </label>
+      <p class="note" id="pairsNote" hidden>Start pads of each pair, merged in this order. Pad grid shows the pad numbers.</p>
+      <label class="check" title="Two ITO glass plates with a fixed gap: enables volume display and the area check when confirming a merge">
+        <input id="glassCheck" type="checkbox" onchange="onGlassChange(this)"> Glass chip (two ITO plates)
+      </label>
+      <label class="check" title="Off: no sensing step. Each merged droplet goes straight back to its start pad, with no LED reading.">
+        <input id="ledCheck" type="checkbox" checked onchange="refresh()"> Read sensor (LED)
+      </label>
+      <button class="btn go wide" id="startBtn" type="button" onclick="onStart()" disabled>Start cycle</button>
+      <p class="note" id="startHint"></p>
+    </section>
+
+    <section>
+      <h2>Manual electrodes</h2>
+      <input id="manualElectrodesInput" type="text" placeholder="e.g. 12,13 or 6,9,12; 20,23,26" oninput="refresh()">
+      <div class="btn-row">
+        <button class="btn" id="manualOnBtn" type="button" onclick="onManualElectrodes()" disabled>Turn on</button>
+        <button class="btn" id="manualSeqBtn" type="button" onclick="onRunCodePingSeq()" disabled title="One path per droplet, separated by ';'. 1 s per pad, then all off.">Run path</button>
+        <button class="btn" id="manualOffBtn" type="button" onclick="onManualAllOff()" disabled>All off</button>
+      </div>
+      <p class="note" id="manualState">All off</p>
+    </section>
+  </aside>
+
+  <main class="view">
+    <div class="view-bar">
+      <strong>Camera</strong>
+      <span id="visionCount"></span>
+      <span class="spacer"></span>
+      <label class="check" title="Digital zoom on the centre of the image. 1× is the full camera view. The model input keeps its size (256×448) but is taken from the zoomed area. The pad calibration follows the zoom.">
+        Zoom
+        <input id="zoomRange" type="range" min="1" max="2.5" step="0.1" value="1"
+               oninput="showZoom(this.value)" onchange="onZoomChange(this)">
+        <output id="zoomValue">1.0×</output>
+      </label>
+      <label class="check" title="Rotate the camera image 180° before detection. The pad calibration is rotated with it, and the choice is remembered.">
+        <input id="rotateCheck" type="checkbox" onchange="onRotateChange(this)"> Rotate 180°
+      </label>
+      <label class="check" title="Draw the 64 calibrated pad centres on the image">
+        <input id="padOverlayCheck" type="checkbox" onchange="onPadOverlayChange(this)" disabled> Pad grid
+      </label>
+      <label class="check" title="Droplet volume in µL; needs glass chip mode">
+        <input id="volumeCheck" type="checkbox" onchange="onVolumeChange(this)" disabled> Volume
+      </label>
+    </div>
+    <div class="stage" id="previewStage">
+      <img id="preview" alt="" hidden>
+      <div class="stage-empty" id="previewEmpty">No camera image. Connect a camera to see the chip.</div>
+      <div class="hud" id="calibrationHud" hidden>
+        <span id="calibrationText"></span>
+        <button type="button" onclick="event.stopPropagation(); onCancelPadCalibration()">Cancel</button>
+      </div>
+    </div>
+  </main>
+
+  <section class="bottom">
+    <div class="progress">
+      <h2>Progress</h2>
+      <ol id="steps">
+        <li>Detect droplets</li>
+        <li>Merge</li>
+        <li>Move to sensing pad</li>
+        <li>Read sensor</li>
+      </ol>
+      <div class="lux"><span>Lux</span><output id="luxValue">&ndash;</output></div>
+    </div>
+    <div class="log-pane">
+      <h2>Log</h2>
+      <div id="log"></div>
+    </div>
+  </section>
+
+  <footer class="status">
+    <span><i class="dot" id="serialDot"></i>Serial <b id="serialText">not connected</b></span>
+    <span><i class="dot" id="visionDot"></i>Camera <b id="visionText">not connected</b></span>
+    <span class="right" id="modelText"></span>
+    <span id="chipText"></span>
+  </footer>
+</div>
+
+<script>
+  const MAX_LOG_LINES = 2000;
+
+  const state = {
+    serialOk: false,
+    visionOk: false,
+    connectTried: false,
+    connecting: false,
+    running: false,
+    cycle: 'idle',
+    glass: false,
+    calibrated: false,
+    calibratingPads: false,
+    calibrationCornerIds: [],
+    calibrationNextIndex: 0,
+    port: null,
+    camera: null,
+    zoom: 1,
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const api = () => window.pywebview.api;
+
+  function refresh() {
+    const connected = state.serialOk && state.visionOk;
+    const locked = state.running || state.calibratingPads || state.connecting;
+
+    const tag = $('runTag');
+    tag.dataset.state = state.cycle;
+    tag.textContent = state.cycle;
+
+    $('portSelect').disabled = locked;
+    $('cameraSelect').disabled = locked;
+    $('refreshHardwareBtn').disabled = locked;
+    $('connectBtn').disabled = locked || !$('portSelect').value;
+    $('connectBtn').textContent = state.connecting ? 'Connecting…' : 'Connect';
+
+    const calibrateBtn = $('calibratePadBtn');
+    calibrateBtn.disabled = state.running || !state.visionOk;
+    calibrateBtn.classList.toggle('active', state.calibratingPads);
+    calibrateBtn.textContent = state.calibratingPads
+      ? 'Cancel calibration'
+      : state.calibrated ? 'Recalibrate pads' : 'Calibrate pads';
+    const note = $('calibrationNote');
+    note.textContent = state.calibratingPads
+      ? 'Click the 4 corner pads on the image.'
+      : state.calibrated ? 'Calibrated.' : 'Not calibrated. Required before a cycle.';
+    note.classList.toggle('warn', !state.calibrated && !state.calibratingPads);
+    $('padOverlayCheck').disabled = !state.calibrated || state.calibratingPads;
+    $('rotateCheck').disabled = locked;
+    $('zoomRange').disabled = locked;
+
+    $('calibrationHud').hidden = !state.calibratingPads;
+    $('previewStage').classList.toggle('picking', state.calibratingPads);
+    if (state.calibratingPads) {
+      const id = state.calibrationCornerIds[state.calibrationNextIndex];
+      $('calibrationText').textContent =
+        `Click the centre of pad E${id ?? '?'} (${state.calibrationNextIndex + 1} of 4)`;
+    }
+
+    const customPairs = $('cycleModeSelect').value === 'custom';
+    $('dropletField').hidden = customPairs;
+    $('pairsField').hidden = !customPairs;
+    $('pairsNote').hidden = !customPairs;
+    $('dropletCountInput').disabled = state.running;
+    $('pairsInput').disabled = state.running;
+    $('cycleModeSelect').disabled = state.running;
+    $('glassCheck').disabled = state.running;
+    $('ledCheck').disabled = state.running;
+    const steps = document.querySelectorAll('#steps li');
+    steps[2].hidden = steps[3].hidden = !$('ledCheck').checked;
+    $('volumeCheck').disabled = !state.glass;
+
+    let blocker = '';
+    if (state.running) blocker = 'running';
+    else if (!connected) blocker = 'Connect the serial port and camera first.';
+    else if (state.calibratingPads) blocker = 'Finish pad calibration first.';
+    else if (!state.calibrated) blocker = 'Calibrate the pads first.';
+    else if (customPairs && !$('pairsInput').value.trim()) blocker = 'Enter the pairs to merge.';
+    $('startBtn').disabled = Boolean(blocker);
+    $('startBtn').textContent = state.running ? 'Running…' : 'Start cycle';
+    $('startHint').textContent = state.running ? '' : blocker;
+
+    const manualReady = state.serialOk && !state.running;
+    const hasCodes = Boolean($('manualElectrodesInput').value.trim());
+    $('manualOnBtn').disabled = !manualReady || !hasCodes;
+    $('manualSeqBtn').disabled = !manualReady || !hasCodes;
+    $('manualOffBtn').disabled = !manualReady;
+
+    setStatusItem('serial', state.serialOk, state.port || '');
+    setStatusItem('vision', state.visionOk, state.camera === null ? '' : String(state.camera));
+  }
+
+  function setStatusItem(name, ok, label) {
+    const failed = !ok && state.connectTried;
+    $(`${name}Dot`).className = `dot${ok ? ' ok' : failed ? ' fail' : ''}`;
+    $(`${name}Text`).textContent = ok ? label : failed ? 'failed' : 'not connected';
+  }
+
+  function setHardwareOptions(options, selectedPort = null, selectedCamera = 0) {
+    const opts = options || {};
+    fillSelect('portSelect', opts.ports || [], 'No serial port found', selectedPort);
+    fillSelect('cameraSelect', opts.cameras || [], 'Camera 0', selectedCamera);
+    refresh();
+  }
+
+  function fillSelect(id, options, emptyLabel, selectedValue) {
+    const select = $(id);
+    select.textContent = '';
+    if (!options.length) {
+      select.append(new Option(emptyLabel, ''));
+      return;
+    }
+    options.forEach((item) => select.append(new Option(item.label, String(item.value))));
+    const value = selectedValue === null || selectedValue === undefined ? null : String(selectedValue);
+    if (value !== null && [...select.options].some((option) => option.value === value)) {
+      select.value = value;
+    }
+  }
+
+  function setAppInfo(info) {
+    state.calibrated = Boolean(info.calibrated);
+    $('rotateCheck').checked = Boolean(info.rotate180);
+    if (info.maxZoom) $('zoomRange').max = String(info.maxZoom);
+    state.zoom = info.zoom ?? 1;
+    $('zoomRange').value = String(state.zoom);
+    showZoom(state.zoom);
+    state.port = info.port || null;
+    state.camera = info.camera ?? null;
+    const threshold = info.threshold ?? '–';
+    $('modelText').textContent = `Model ${info.checkpoint || '–'} · threshold ${threshold}`;
+    const chip = [
+      info.sensingElectrode ? `sensing pad E${info.sensingElectrode}` : null,
+      info.voltage ? `${info.voltage} V` : null,
+      info.overlapMs ? `${info.overlapMs} ms step delay` : null,
+      info.electrodes ? `${info.electrodes} electrodes` : null,
+    ].filter(Boolean);
+    $('chipText').textContent = chip.join(' · ');
+    refresh();
+  }
+
+  function setStatus(serialOk, visionOk) {
+    state.serialOk = Boolean(serialOk);
+    state.visionOk = Boolean(visionOk);
+    refresh();
+  }
+
+  function setRunState(running) {
+    state.running = Boolean(running);
+    if (state.running) {
+      state.cycle = 'running';
+    } else if (state.cycle === 'running') {
+      state.cycle = 'idle';
+    }
+    refresh();
+  }
+
+  function stepIndexOf(message) {
+    const text = String(message).toLowerCase();
+    if (text.includes('detect')) return 0;
+    if (text.includes('merg')) return 1;
+    if (text.includes('sensing pad')) return 2;
+    if (text.includes('sensor')) return 3;
+    return -1;
+  }
+
+  function setPhase(message) {
+    $('phaseText').textContent = message || '';
+    const current = stepIndexOf(message);
+    if (current < 0) return;
+    document.querySelectorAll('#steps li').forEach((li, index) => {
+      li.className = index === current ? 'active' : index < current ? 'done' : '';
+    });
+  }
+
+  function endCycle(outcome, message) {
+    state.cycle = outcome;
+    $('phaseText').textContent = message || '';
+    document.querySelectorAll('#steps li').forEach((li) => {
+      if (outcome === 'done') li.className = 'done';
+      else if (li.className === 'active') li.className = 'failed';
+    });
+    setRunState(false);
+  }
+
+  function setLux(values = [], labels = []) {
+    const out = $('luxValue');
+    out.classList.toggle('many', values.length > 1);
+    out.replaceChildren();
+    if (!values.length) { out.textContent = '–'; return; }
+    values.forEach((v, i) => {
+      const item = document.createElement('span');
+      if (labels[i]) {
+        const tag = document.createElement('small');
+        tag.textContent = labels[i] + ' ';
+        item.append(tag);
+      }
+      item.append(v === null ? 'n/a' : Number(v).toFixed(2));
+      out.append(item);
+    });
+  }
+
+  function setManualActive(codes = []) {
+    $('manualState').textContent = codes.length
+      ? `On: ${codes.map((code) => `E${code}`).join(', ')}`
+      : 'All off';
+    refresh();
+  }
+
+  function setOverlay(enabled) {
+    $('padOverlayCheck').checked = Boolean(enabled);
+  }
+
+  function updatePreview(dataUri, detections = []) {
+    const img = $('preview');
+    img.src = dataUri;
+    img.hidden = false;
+    $('previewEmpty').hidden = true;
+    const count = detections.length;
+    $('visionCount').textContent = `${count} detection${count === 1 ? '' : 's'}`;
+  }
+
+  function appendLog(message, level = 'info') {
+    const log = $('log');
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+    const line = document.createElement('div');
+    line.className = level;
+    const time = document.createElement('time');
+    time.textContent = new Date().toTimeString().slice(0, 8);
+    line.append(time, String(message));
+    log.append(line);
+    while (log.childElementCount > MAX_LOG_LINES) {
+      log.firstElementChild.remove();
+    }
+    if (atBottom) {
+      log.scrollTop = log.scrollHeight;
+    }
+  }
+
+  async function onRefreshHardware() {
+    state.connecting = true;
+    refresh();
+    try {
+      const options = await api().refresh_hardware_options();
+      setHardwareOptions(options, $('portSelect').value, $('cameraSelect').value);
+    } catch (error) {
+      appendLog(`Could not scan ports/cameras: ${error}`, 'error');
+    } finally {
+      state.connecting = false;
+      refresh();
+    }
+  }
+
+  async function onConnectHardware() {
+    const port = $('portSelect').value;
+    const camera = Number($('cameraSelect').value || 0);
+    state.connecting = true;
+    state.connectTried = true;
+    refresh();
+    try {
+      await api().connect(port, camera);
+      setManualActive([]);
+    } catch (error) {
+      appendLog(`Connection error: ${error}`, 'error');
+    } finally {
+      state.connecting = false;
+      refresh();
+    }
+  }
+
+  function onStart() {
+    const mode = $('cycleModeSelect').value;
+    const count = mode === 'custom' ? 0 : Number($('dropletCountInput').value);
+    if (mode !== 'custom' && (!Number.isInteger(count) || count < 2 || count > 8)) {
+      appendLog('Droplet count must be a whole number from 2 to 8.', 'warn');
+      return;
+    }
+    if (mode === 'pairs' && count % 2) {
+      appendLog('Closest pairs mode needs an even number of droplets.', 'warn');
+      return;
+    }
+    document.querySelectorAll('#steps li').forEach((li) => { li.className = ''; });
+    $('phaseText').textContent = 'Starting…';
+    setLux([]);
+    setRunState(true);
+    api().start(count, mode, $('pairsInput').value.trim(), $('ledCheck').checked).catch((error) => {
+      appendLog(`Could not start the cycle: ${error}`, 'error');
+      setRunState(false);
+    });
+  }
+
+  async function onEmergencyStop() {
+    try {
+      await api().emergency_stop();
+    } catch (error) {
+      appendLog(`Emergency stop error: ${error}`, 'error');
+    }
+  }
+
+  async function onGlassChange(input) {
+    try {
+      const result = await api().set_glass_mode(input.checked);
+      state.glass = Boolean(result && result.enabled);
+      $('volumeCheck').checked = Boolean(result && result.volume);
+    } catch (error) {
+      appendLog(`Could not change glass mode: ${error}`, 'error');
+    }
+    input.checked = state.glass;
+    refresh();
+  }
+
+  async function onPadOverlayChange(input) {
+    try {
+      const result = await api().set_pad_overlay(input.checked);
+      setOverlay(result && result.enabled);
+    } catch (error) {
+      appendLog(`Could not change the pad grid: ${error}`, 'error');
+      setOverlay(!input.checked);
+    }
+  }
+
+  async function onRotateChange(input) {
+    try {
+      const result = await api().set_rotate_180(input.checked);
+      input.checked = Boolean(result && result.enabled);
+    } catch (error) {
+      appendLog(`Could not rotate the camera image: ${error}`, 'error');
+      input.checked = !input.checked;
+    }
+  }
+
+  function showZoom(value) {
+    $('zoomValue').textContent = `${Number(value).toFixed(1)}×`;
+  }
+
+  async function onZoomChange(input) {
+    try {
+      const result = await api().set_zoom(Number(input.value));
+      if (result) state.zoom = result.zoom;
+    } catch (error) {
+      appendLog(`Could not change the zoom: ${error}`, 'error');
+    }
+    input.value = String(state.zoom);
+    showZoom(input.value);
+  }
+
+  async function onVolumeChange(input) {
+    try {
+      const result = await api().set_volume_display(input.checked);
+      input.checked = Boolean(result && result.enabled);
+    } catch (error) {
+      appendLog(`Could not change volume display: ${error}`, 'error');
+      input.checked = !input.checked;
+    }
+  }
+
+  async function onCalibrateClick() {
+    if (state.calibratingPads) {
+      await onCancelPadCalibration();
+      return;
+    }
+    try {
+      const result = await api().start_pad_calibration();
+      if (result && result.ok) {
+        state.calibratingPads = true;
+        state.calibrationCornerIds = result.cornerIds || [];
+        state.calibrationNextIndex = result.nextIndex || 0;
+        setOverlay(result.overlayEnabled);
+      }
+    } catch (error) {
+      appendLog(`Pad calibration error: ${error}`, 'error');
+    }
+    refresh();
+  }
+
+  async function onCancelPadCalibration() {
+    try {
+      await api().cancel_pad_calibration();
+    } catch (error) {
+      appendLog(`Pad calibration error: ${error}`, 'error');
+    }
+    state.calibratingPads = false;
+    state.calibrationCornerIds = [];
+    state.calibrationNextIndex = 0;
+    refresh();
+  }
+
+  function previewPointFromEvent(event) {
+    const img = $('preview');
+    if (img.hidden || !img.naturalWidth || !img.naturalHeight) {
+      return null;
+    }
+    const rect = img.getBoundingClientRect();
+    const fit = Math.min(rect.width / img.naturalWidth, rect.height / img.naturalHeight);
+    const left = rect.left + (rect.width - img.naturalWidth * fit) / 2;
+    const top = rect.top + (rect.height - img.naturalHeight * fit) / 2;
+    const x = (event.clientX - left) / fit;
+    const y = (event.clientY - top) / fit;
+    if (x < 0 || y < 0 || x > img.naturalWidth || y > img.naturalHeight) {
+      return null;
+    }
+    return { x, y };
+  }
+
+  async function onPreviewClick(event) {
+    if (!state.calibratingPads) {
+      return;
+    }
+    const point = previewPointFromEvent(event);
+    if (!point) {
+      appendLog('Click inside the camera image.', 'warn');
+      return;
+    }
+    try {
+      const result = await api().add_pad_calibration_point(point.x, point.y);
+      if (result) {
+        state.calibratingPads = Boolean(result.calibrating);
+        state.calibrationNextIndex = result.nextIndex || 0;
+        if (result.done) {
+          state.calibrated = true;
+          setOverlay(result.overlayEnabled);
+        }
+      }
+    } catch (error) {
+      appendLog(`Could not record the calibration point: ${error}`, 'error');
+    }
+    refresh();
+  }
+
+  async function onManualElectrodes() {
+    try {
+      const result = await api().manual_electrodes($('manualElectrodesInput').value.trim());
+      if (result && result.ok) {
+        setManualActive(result.codes || []);
+      }
+    } catch (error) {
+      appendLog(`Manual electrode error: ${error}`, 'error');
+    }
+  }
+
+  async function onManualAllOff() {
+    try {
+      const result = await api().manual_all_off();
+      if (result && result.ok) {
+        setManualActive([]);
+      }
+    } catch (error) {
+      appendLog(`Manual electrode error: ${error}`, 'error');
+    }
+  }
+
+  async function onRunCodePingSeq() {
+    try {
+      const result = await api().run_codeping_sequence($('manualElectrodesInput').value.trim());
+      if (result && result.ok) {
+        setManualActive([]);
+      }
+    } catch (error) {
+      appendLog(`Path error: ${error}`, 'error');
+    }
+  }
+
+  $('previewStage').addEventListener('click', onPreviewClick);
+  refresh();
+</script>
+</body>
+</html>

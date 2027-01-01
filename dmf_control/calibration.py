@@ -16,7 +16,7 @@ class Calibration:
 
     def pixel_to_physical(self, centroid_px: tuple[float, float]) -> tuple[float, float]:
         if self._homography is None:
-            raise RuntimeError("Calibration has not been fit(): needs at least 4 reference points.")
+            raise RuntimeError("Calibration not fitted: needs at least 4 reference points.")
         pt = np.array([[centroid_px]], dtype=np.float32)
         out = cv2.perspectiveTransform(pt, self._homography)
         x, y = out[0, 0]
@@ -24,12 +24,18 @@ class Calibration:
 
     def physical_to_pixel(self, point: tuple[float, float]) -> tuple[float, float]:
         if self._homography is None:
-            raise RuntimeError("Calibration has not been fit(): needs at least 4 reference points.")
+            raise RuntimeError("Calibration not fitted: needs at least 4 reference points.")
         inverse = np.linalg.inv(self._homography)
         pt = np.array([[point]], dtype=np.float32)
         out = cv2.perspectiveTransform(pt, inverse)
         x, y = out[0, 0]
         return float(x), float(y)
+
+    def physical_area(self, contour: np.ndarray) -> float:
+        if self._homography is None:
+            raise RuntimeError("Calibration not fitted: needs at least 4 reference points.")
+        pts = np.asarray(contour, dtype=np.float32).reshape(-1, 1, 2)
+        return float(cv2.contourArea(cv2.perspectiveTransform(pts, self._homography)))
 
     def pixel_to_electrode(
         self,
@@ -48,23 +54,49 @@ class Calibration:
         return None
 
 
-def build_adjacency(
+def estimate_mm_per_px(
+    calibration: Calibration,
+    electrodes: dict[int, tuple[float, float]],
+    adjacency: dict[int, list[int]],
+    electrode_pitch_mm: float,
+) -> float:
+    centers = {eid: calibration.physical_to_pixel(point) for eid, point in electrodes.items()}
+    spacings = [
+        float(np.hypot(centers[b][0] - centers[a][0], centers[b][1] - centers[a][1]))
+        for a, neighbors in adjacency.items()
+        for b in neighbors
+        if a < b
+    ]
+    if not spacings:
+        raise ValueError("No adjacent electrode pair to estimate the mm/px scale.")
+    return electrode_pitch_mm / float(np.median(spacings))
+
+
+NEAR_REACH = 0.75
+LARGE_NEAR_REACH = 1.1
+
+
+def build_proximity(
     electrodes: dict[int, tuple[float, float]],
     pitch_mm: float,
-    tolerance_mm: float = 0.3,
-) -> dict[int, list[int]]:
-    adjacency: dict[int, list[int]] = {eid: [] for eid in electrodes}
+    large_electrode_ids: list[int],
+) -> dict[int, set[int]]:
+    large = set(large_electrode_ids)
+
+    def reach(eid: int) -> float:
+        return (LARGE_NEAR_REACH if eid in large else NEAR_REACH) * pitch_mm
+
+    proximity: dict[int, set[int]] = {eid: set() for eid in electrodes}
     ids = list(electrodes.keys())
     for i, id_a in enumerate(ids):
         ax, ay = electrodes[id_a]
         for id_b in ids[i + 1 :]:
             bx, by = electrodes[id_b]
-            dx, dy = bx - ax, by - ay
-            dist = (dx**2 + dy**2) ** 0.5
-            if abs(dist - pitch_mm) > tolerance_mm:
-                continue
-            if min(abs(dx), abs(dy)) > tolerance_mm:
-                continue
-            adjacency[id_a].append(id_b)
-            adjacency[id_b].append(id_a)
-    return adjacency
+            if max(abs(bx - ax), abs(by - ay)) < reach(id_a) + reach(id_b):
+                proximity[id_a].add(id_b)
+                proximity[id_b].add(id_a)
+    return proximity
+
+
+def droplet_volume_ul(area_px: float, mm_per_px: float, plate_gap_mm: float) -> float:
+    return area_px * mm_per_px**2 * plate_gap_mm

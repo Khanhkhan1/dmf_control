@@ -1,3 +1,4 @@
 __pycache__/
-*.pyc
+.venv/
 .DS_Store
+dmf_control/config/pixel_calibration.json

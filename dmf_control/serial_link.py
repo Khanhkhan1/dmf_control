@@ -20,6 +20,11 @@ class SerialLink:
         self._ser.write(f"SEQ:{payload}\n".encode("ascii"))
         self._ser.flush()
 
+    def run_multi_sequence(self, paths: list[list[int]]) -> None:
+        payload = ";".join(",".join(str(c) for c in path) for path in paths)
+        self._ser.write(f"SEQM:{payload}\n".encode("ascii"))
+        self._ser.flush()
+
     def all_off(self) -> None:
         self.send_electrodes([0])
 
