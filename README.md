@@ -48,7 +48,7 @@ A step is confirmed when the droplet is centred on the target electrode and its 
 | Evaluation | Result |
 |---|---|
 | Segmentation, validation set (610 images) | Dice 0.977, mIoU 0.976 |
-| Segmentation, test set (13 images of this chip) | Dice 0.988; all 35 droplets detected |
+| Segmentation, test set (images of this chip) | Dice 0.988; all 35 droplets detected |
 | Tracking (two videos, 1,135 frames) | No ID switches |
 | Volume estimation (one 6 µL droplet, closed configuration) | Median 6.10 µL (+1.6 %) |
 | Closed-loop merging on the chip (2, 4 and 6 droplets) | 6 of 6 pairs merged correctly |
