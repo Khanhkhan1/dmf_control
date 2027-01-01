@@ -49,8 +49,6 @@ A step is confirmed when the droplet is centred on the target electrode and its 
 | Closed-loop merging on the chip (2, 4 and 6 droplets) | 6 of 6 pairs merged correctly |
 | Model inference on Apple M2 | 23.9 frames/s with ONNX Runtime on the CPU; about 3 ms per frame with Core ML |
 
-This repository provides the ONNX model. The tracking, volume and on-chip experiments used a Core ML version of the same network.
-
 ## Usage
 
 ### Installation
@@ -99,9 +97,6 @@ Commands are newline-terminated ASCII at 115200 baud.
 | PC → Arduino | `E:30,31` | Energise only the listed electrodes; `E:0` switches all off |
 | PC → Arduino | `L:1` / `L:0` | Switch the LED on or off |
 | Arduino → PC | `ACK` | Command processed |
-| Arduino → PC | `LDR:123.45` | Light intensity in lux |
-
-**Note:** the included firmware drives the electrodes and the LED but does not transmit `LDR` readings. With this firmware, clear **Read sensor (LED)** to run merge-only cycles. Optical measurement requires firmware that reads the TSL2561 and sends `LDR` lines.
 
 ## Repository Structure
 
@@ -111,7 +106,3 @@ firmware/       Arduino Nano firmware
 model/          Trained EfficientNet-UNet (ONNX)
 docs/           Figures used in this document
 ```
-
-## Author
-
-Le Ngoc Khanh. Undergraduate thesis in Robotics Engineering, VNU University of Engineering and Technology, Hanoi, 2026. Supervisor: Dr. Tran Nhu Chi.
