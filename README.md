@@ -1,5 +1,10 @@
 # DMF Control: Vision-Based Closed-Loop Droplet Control on a Digital Microfluidic Chip
 
+[![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-1.31-005CED?logo=onnx&logoColor=white)](https://onnxruntime.ai/)
+[![Arduino Nano](https://img.shields.io/badge/Firmware-Arduino_Nano-00878F?logo=arduino&logoColor=white)](firmware/CodePing/CodePing.ino)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+
 This system moves, merges and measures microlitre droplets on a 64-electrode digital microfluidic (DMF) chip. Conventional open-loop control energises each electrode for a fixed time and cannot detect a droplet that lags or sticks. Here, a camera and a segmentation network locate every droplet, and the next electrode command is issued only after the image confirms that the previous step is complete.
 
 ![Closed-loop control: camera frame, segmentation, tracking, path planning, actuation](docs/closed_loop.jpg)
