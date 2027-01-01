@@ -93,6 +93,15 @@ python -m dmf_control.gui
 
 To use another chip, edit the electrode coordinates, adjacency list and sensing electrode in [`chip_profile.json`](dmf_control/config/chip_profile.json), and the four calibration electrodes (`CORNER_IDS`) in [`config.py`](dmf_control/config.py).
 
+### Tests
+
+The unit tests cover path planning and camera calibration, and require no hardware.
+
+```bash
+pip install pytest
+python -m pytest
+```
+
 ## Serial Protocol
 
 Commands are newline-terminated ASCII at 115200 baud.
@@ -109,5 +118,6 @@ Commands are newline-terminated ASCII at 115200 baud.
 dmf_control/    Control software: vision, tracking, planning, interface
 firmware/       Arduino Nano firmware
 model/          Trained EfficientNet-UNet (ONNX)
+tests/          Unit tests for path planning and calibration
 docs/           Figures used in this document
 ```

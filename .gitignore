@@ -2,3 +2,4 @@ __pycache__/
 .venv/
 .DS_Store
 dmf_control/config/pixel_calibration.json
+.pytest_cache/
